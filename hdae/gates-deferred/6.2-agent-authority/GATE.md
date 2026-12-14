@@ -22,6 +22,8 @@ with controlled secrets and egress plus a complete enforced off state.
 - [x] Preserve this work as a separate deferred gate.
 
 ## Remaining work
+- [ ] Decide whether a future implementation uses a full Outpost-owned AI
+  harness, an MCP-based architecture, or a deliberately bounded hybrid.
 - [ ] Align the user model, capability contract, secret boundary, provider
   boundary, offline behavior, and hostile verification matrix.
 - [ ] Implement and verify the approved model.
@@ -48,6 +50,16 @@ with controlled secrets and egress plus a complete enforced off state.
   integration, and UI/UX are not an approved foundation for future work.
 - A replacement gate requires fresh discovery, architecture alignment,
   observable UX flows, and an approved checkpoint map before implementation.
+- Reactivation must compare a full Outpost-owned AI harness with MCP before
+  choosing an architecture. The decision must state who owns model/provider
+  lifecycle, conversation state, tool discovery, tool execution, approvals,
+  credentials, streaming, cancellation, and audit. It must also decide whether
+  Outpost consumes MCP tools, exposes Workspace/application tools through MCP,
+  or does both. A hybrid is acceptable only when its trust and process
+  boundaries are simpler and more testable than either single approach.
+- The comparison must preserve Workspace isolation, an enforced off state,
+  provider independence, visible authority, and useful non-AI operation. MCP
+  is not treated as an approval or security boundary by itself.
 
 ## Delivery strategy
 - Working branch: to be selected on reactivation

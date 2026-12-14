@@ -7,8 +7,11 @@ schedule, conversation, tool, Editor-integration, and panel implementation has
 been reverted. Only independently useful desktop input, Workspace isolation,
 and QEMU verification fixes discovered during that branch are retained. No
 prior Gate 6.2 implementation or interaction design is an accepted starting
-point. The exact next action is a fresh HDAE discovery and architecture review
-with the project owner before a replacement Gate 6.2 is defined or coded.
+point. Gate 6.2 is intentionally deferred. If it is reactivated, discovery must
+first compare a full Outpost-owned AI harness, an MCP-based architecture, and a
+justified hybrid before a replacement gate is defined or coded. The current
+next product gate is Gate 7 System Care experience alignment after the retained
+non-AI hardening is merged.
 
 ## Outcome and invariants
 
