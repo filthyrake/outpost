@@ -38,11 +38,56 @@ const DOCUMENT_SIDE_MARGIN_PX: i32 = 48;
 const LIST_BASE_MARGIN_PX: i32 = 68;
 const LIST_INDENT_COLUMN_PX: i32 = 6;
 const CARET_BOTTOM_SPACE_PX: i32 = 48;
+const LINE_NUMBER_GUTTER_WIDTH_PX: i32 = 42;
 
 fn visible_titlebar_tabs(window_width: i32, tab_count: usize) -> usize {
     let available = window_width.saturating_sub(TITLEBAR_FIXED_WIDTH);
     let capacity = (available / TITLEBAR_TAB_WIDTH).max(1) as usize;
     capacity.min(tab_count)
+}
+
+fn draw_line_numbers(
+    view: &gtk::TextView,
+    buffer: &gtk::TextBuffer,
+    area: &gtk::DrawingArea,
+    context: &gtk::cairo::Context,
+) {
+    let visible = view.visible_rect();
+    let (mut iter, _) = view.line_at_y(visible.y());
+    let last_y = visible.y() + visible.height();
+    let color = area.style_context().color();
+    context.set_source_rgba(
+        f64::from(color.red()),
+        f64::from(color.green()),
+        f64::from(color.blue()),
+        f64::from(color.alpha()),
+    );
+    context.select_font_face(
+        "monospace",
+        gtk::cairo::FontSlant::Normal,
+        gtk::cairo::FontWeight::Normal,
+    );
+    context.set_font_size(11.0);
+    loop {
+        let location = view.iter_location(&iter);
+        if location.y() > last_y {
+            break;
+        }
+        let number = (iter.line() + 1).to_string();
+        let width = context
+            .text_extents(&number)
+            .map_or(0.0, |extents| extents.width());
+        let (_, window_y) =
+            view.buffer_to_window_coords(gtk::TextWindowType::Widget, location.x(), location.y());
+        context.move_to(
+            f64::from(area.width()) - width - 9.0,
+            f64::from(window_y + location.height() - 4),
+        );
+        let _ = context.show_text(&number);
+        if !iter.forward_line() || iter.line() >= buffer.line_count() {
+            break;
+        }
+    }
 }
 
 fn caret_scroll_margin(viewport_height: i32) -> f64 {
@@ -186,6 +231,7 @@ struct EditorTab {
     root: gtk::Overlay,
     scroller: gtk::ScrolledWindow,
     view: gtk::TextView,
+    line_numbers: gtk::DrawingArea,
     buffer: gtk::TextBuffer,
     format_toast: gtk::Revealer,
     format_toast_label: gtk::Label,
@@ -224,6 +270,7 @@ struct RenderedBullet {
 impl EditorTab {
     fn new(document: Document, profiles: Rc<Cell<EditorSettings>>) -> Rc<Self> {
         let effective_mode = document.effective_mode();
+        let show_line_numbers = profiles.get().show_line_numbers;
         let table = gtk::TextTagTable::new();
         install_tags(&table);
         let buffer = gtk::TextBuffer::builder()
@@ -244,6 +291,13 @@ impl EditorTab {
             .accepts_tab(false)
             .build();
         view.add_css_class("editor-document");
+        let line_numbers = gtk::DrawingArea::builder()
+            .width_request(LINE_NUMBER_GUTTER_WIDTH_PX)
+            .hexpand(false)
+            .can_target(false)
+            .build();
+        line_numbers.add_css_class("editor-line-numbers");
+        view.set_gutter(gtk::TextWindowType::Left, Some(&line_numbers));
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
@@ -301,6 +355,7 @@ impl EditorTab {
             root,
             scroller,
             view,
+            line_numbers,
             buffer,
             format_toast,
             format_toast_label,
@@ -348,6 +403,22 @@ impl EditorTab {
             });
         }
         tab.connect_model();
+        {
+            let weak_tab = Rc::downgrade(&tab);
+            tab.line_numbers.set_draw_func(move |area, context, _, _| {
+                let Some(tab) = weak_tab.upgrade() else {
+                    return;
+                };
+                draw_line_numbers(&tab.view, &tab.buffer, area, context);
+            });
+        }
+        {
+            let gutter = tab.line_numbers.clone();
+            tab.scroller.vadjustment().connect_value_changed(move |_| {
+                gutter.queue_draw();
+            });
+        }
+        tab.set_line_numbers_visible(show_line_numbers);
         tab.render();
         tab
     }
@@ -766,6 +837,11 @@ impl EditorTab {
         self.render();
     }
 
+    fn set_line_numbers_visible(&self, visible: bool) {
+        self.line_numbers.set_visible(visible);
+        self.line_numbers.queue_draw();
+    }
+
     fn update_title(&self) {
         let title = self.document.borrow().title();
         self.label.set_label(&title);
@@ -792,6 +868,7 @@ struct Editor {
     tab_overflow_list: gtk::Box,
     tabs: RefCell<Vec<Rc<EditorTab>>>,
     live_toggle: gtk::Switch,
+    line_numbers_toggle: gtk::Switch,
     wrap_mode: gtk::DropDown,
     auto_indent_toggle: gtk::Switch,
     indent_style: gtk::DropDown,
@@ -872,6 +949,9 @@ impl Editor {
             "Render completed Markdown after the caret leaves its source",
         ));
         let saved_settings = EditorSettings::load();
+        let line_numbers_toggle = gtk::Switch::new();
+        line_numbers_toggle.set_active(saved_settings.show_line_numbers);
+        line_numbers_toggle.set_tooltip_text(Some("Show line numbers beside the document"));
         let profiles = Rc::new(Cell::new(saved_settings));
         let defaults = saved_settings.document;
         let wrap_mode = gtk::DropDown::from_strings(&[
@@ -978,6 +1058,7 @@ impl Editor {
             tab_overflow_list,
             tabs: RefCell::new(Vec::new()),
             live_toggle,
+            line_numbers_toggle,
             wrap_mode,
             auto_indent_toggle,
             indent_style,
@@ -1087,6 +1168,10 @@ impl Editor {
 
         rendering_group.append(&mode_menu_button);
         rendering_group.append(&setting_switch_row("Live rendering", &self.live_toggle));
+        rendering_group.append(&setting_switch_row(
+            "Line numbers",
+            &self.line_numbers_toggle,
+        ));
         let wrap_mode_row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         wrap_mode_row.add_css_class("editor-setting-row");
         let wrap_mode_label = gtk::Label::new(Some("Wrapping"));
@@ -1288,6 +1373,20 @@ impl Editor {
                     editor.refresh_status();
                 }
             });
+        }
+        {
+            let editor = Rc::clone(self);
+            self.line_numbers_toggle
+                .connect_active_notify(move |button| {
+                    let visible = button.is_active();
+                    for tab in editor.tabs.borrow().iter() {
+                        tab.set_line_numbers_visible(visible);
+                    }
+                    let mut settings = editor.profiles.get();
+                    settings.show_line_numbers = visible;
+                    editor.profiles.set(settings);
+                    editor.persist_settings();
+                });
         }
         {
             let editor = Rc::clone(self);
@@ -3691,6 +3790,7 @@ fn install_css() {
          .editor-working-directory-icon {{ color: {shelf_muted}; -gtk-icon-size: 13px; }}
          .editor-working-directory-heading {{ margin-right: 8px; color: {shelf_muted}; font-size: 9px; font-weight: 700; letter-spacing: 0.4px; }}
          .editor-working-directory .editor-menu-path {{ margin: 0; color: {shelf_muted}; font-size: 11px; }}
+         .editor-line-numbers {{ color: {shelf_muted}; background: rgba(255, 255, 255, 0.018); border-right: 1px solid {shelf_border}; }}
          .editor-shelf-choice, .editor-shelf-stepper {{ min-height: 24px; font-size: 11px; }}
          .editor-shelf-choice button {{ min-height: 24px; padding: 0 8px; border: 1px solid {shelf_border}; border-radius: 6px; background: rgba(255, 255, 255, 0.025); box-shadow: none; }}
          .editor-shelf-choice button:hover {{ border-color: {switch_on}; background: {shelf_hover}; }}

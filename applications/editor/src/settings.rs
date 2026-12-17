@@ -102,6 +102,7 @@ impl Default for EditorProfile {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EditorSettings {
+    pub show_line_numbers: bool,
     pub document: EditorProfile,
     pub code: EditorProfile,
     pub config: EditorProfile,
@@ -112,6 +113,7 @@ impl Default for EditorSettings {
     fn default() -> Self {
         let profile = EditorProfile::default();
         Self {
+            show_line_numbers: false,
             document: profile,
             code: profile,
             config: profile,
@@ -149,6 +151,10 @@ impl EditorSettings {
             };
             let key = key.trim();
             let value = value.trim();
+            if key == "show-line-numbers" {
+                settings.show_line_numbers = value == "true";
+                continue;
+            }
             if let Some((profile_key, setting_key)) = key.split_once('.')
                 && let Some(kind) = ProfileKind::from_key(profile_key)
             {
@@ -164,6 +170,7 @@ impl EditorSettings {
             settings
         } else {
             Self {
+                show_line_numbers: settings.show_line_numbers,
                 document: legacy,
                 code: legacy,
                 config: legacy,
@@ -173,7 +180,10 @@ impl EditorSettings {
     }
 
     pub fn serialize(self) -> String {
-        let mut output = String::from("format-version=2\n");
+        let mut output = format!(
+            "format-version=3\nshow-line-numbers={}\n",
+            self.show_line_numbers
+        );
         for kind in ProfileKind::ALL {
             let profile = self.profile(kind);
             let style = match profile.indent.style {
@@ -241,6 +251,7 @@ mod tests {
     #[test]
     fn settings_round_trip_independent_mode_profiles() {
         let settings = EditorSettings {
+            show_line_numbers: true,
             document: EditorProfile {
                 wrap_mode: WrapMode::Hard80,
                 ..EditorProfile::default()
@@ -261,7 +272,7 @@ mod tests {
     #[test]
     fn legacy_global_settings_are_migrated_to_every_profile() {
         let settings = EditorSettings::parse(
-            "indent-style=tabs\nindent-width=3\nauto-indent=false\nwrap-mode=hard-120\n",
+            "show-line-numbers=true\nindent-style=tabs\nindent-width=3\nauto-indent=false\nwrap-mode=hard-120\n",
         );
         let expected = EditorProfile {
             indent: IndentSettings {
@@ -274,6 +285,7 @@ mod tests {
         for kind in ProfileKind::ALL {
             assert_eq!(settings.profile(kind), expected);
         }
+        assert!(settings.show_line_numbers);
     }
 
     #[test]
